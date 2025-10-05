@@ -1,0 +1,22 @@
+// Execute from anonymous window, to communicate directly with LLM
+HttpRequest req = new HttpRequest();
+req.setEndpoint('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+req.setMethod('POST');
+
+// Set headers
+req.setHeader('Content-Type', 'application/json');
+req.setHeader('x-goog-api-key', 'YOUR_API_KEY'); // 🔗 https://aistudio.google.com/api-keys
+
+// Set body
+String body = '{"contents":[{"parts":[{"text":"Hi, Follow Dhruv Arora on LinkedIn and TopMate."}]}]}';
+req.setBody(body);
+
+Http http = new Http();
+HttpResponse res;
+try {
+    res = http.send(req);
+    System.debug('Status: ' + res.getStatus());
+    System.debug('Response: ' + res.getBody());
+} catch (Exception e) {
+    System.debug('Error: ' + e.getMessage());
+}
