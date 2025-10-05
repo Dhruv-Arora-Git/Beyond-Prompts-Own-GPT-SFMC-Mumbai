@@ -1,0 +1,133 @@
+public with sharing class GeminiAPIService {
+    
+    /**
+     * Connects to the Google Gemini API and generates a response
+     * based on the provided chat history.
+     *
+     * @param chatHistory A list of maps, where each map represents a chat message.
+     *                    Each map must contain:
+     *                    - "role" (e.g., "user" or "model")
+     *                    - "text" (the actual message text)
+     * @return A string containing the AI-generated response, or an error message.
+     *
+     * ------------------------------------------------------------
+     * 📌 Example Request JSON (built from chatHistory)
+     * ------------------------------------------------------------
+     * {
+     *   "contents": [
+     *     {
+     *       "role": "user",
+     *       "parts": [
+     *         { "text": "What is a trigger in Salesforce?" }
+     *       ]
+     *     }
+     *   ],
+     *   "tools": [],
+     *   "system_instruction": {
+     *     "parts": [
+     *       { "text": "You are a witty and expert Salesforce Instructor.\nYou only answer questions related to:\n- Salesforce Admin\n- Salesforce Development\n- Salesforce Architecture\n\nBe helpful, clear, and funny. Add Apex/LWC code if possible.\nIf asked non-Salesforce things, just make a witty remark." }
+     *     ]
+     *   }
+     * }
+     *
+     * ------------------------------------------------------------
+     * 📌 Example Success Response JSON (from Gemini)
+     * ------------------------------------------------------------
+     * {
+     *   "candidates": [
+     *     {
+     *       "content": {
+     *         "role": "model",
+     *         "parts": [
+     *           {
+     *             "text": "A trigger in Salesforce is like that friend who interrupts conversations, except here it actually helps! 🎉\n\nIn Apex, a trigger is code that automatically runs **before or after** specific events occur on a record, such as insert, update, or delete.\n\nExample:\n```apex\ntrigger AccountBeforeInsert on Account (before insert) {\n    for (Account acc : Trigger.new) {\n        acc.Name = acc.Name + ' 🚀';\n    }\n}\n```\nThis trigger appends a rocket emoji to every new Account name.\n\nSo yes, triggers are Salesforce’s built-in way of saying: *“I’ll handle this automatically for you.”* 🚀"
+     *           }
+     *         ]
+     *       }
+     *     }
+     *   ]
+     * }
+     *
+     * ------------------------------------------------------------
+     * 📌 Example Error Response JSON
+     * ------------------------------------------------------------
+     * {
+     *   "error": {
+     *     "code": 401,
+     *     "message": "API key not valid. Please pass a valid API key.",
+     *     "status": "UNAUTHENTICATED"
+     *   }
+     * }
+     *
+     * → Returned to caller as:
+     *   "Error: 401 - {\"error\":{\"code\":401,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"UNAUTHENTICATED\"}}"
+     * ------------------------------------------------------------
+     */
+    @AuraEnabled
+    public static String generateResponse(List<Map<String, String>> chatHistory) {
+        
+        // ⚠️ NOTE: Best practice is to store API keys in Named Credentials, not hardcoded.
+        String apiKey = 'YOUR_GEMINI_API_KEY'; // 🔗 https://aistudio.google.com/api-keys
+        
+        // Gemini REST API endpoint for text generation
+        String endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+        // System prompt that sets the assistant's behavior/personality
+        String systemPrompt = ''; // Write your own
+
+        // Convert chat history into Gemini’s required format
+        List<Object> contents = new List<Object>();
+        for (Map<String, String> msg : chatHistory) {
+            contents.add(new Map<String, Object>{
+                'role' => msg.get('role'),
+                'parts' => new List<Object>{
+                    new Map<String, Object>{ 'text' => msg.get('text') }
+                }
+            });
+        }
+
+        // Build JSON request body
+        Map<String, Object> requestBody = new Map<String, Object>{
+            'contents' => contents,
+            'tools' => new List<Object>(), // Gemini supports tool plugins, empty here
+            'system_instruction' => new Map<String, Object>{
+                'parts' => new List<Object>{
+                    new Map<String, Object>{ 'text' => systemPrompt }
+                }
+            }
+        };
+
+        // Setup HTTP request
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint(endpoint);
+        req.setMethod('POST');
+        req.setHeader('Content-Type', 'application/json');
+        req.setHeader('x-goog-api-key', apiKey);
+        req.setTimeout(20000); // 20 seconds
+        req.setBody(JSON.serialize(requestBody)); // Apex map -> JSON string
+
+        Http http = new Http();
+        HttpResponse res;
+        try {
+            res = http.send(req);
+        } catch (Exception e) {
+            return 'Request failed: ' + e.getMessage();
+        }
+
+        // Parse response
+        if (res.getStatusCode() == 200) {
+            Map<String, Object> jsonResponse = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
+            List<Object> candidates = (List<Object>) jsonResponse.get('candidates');
+            if (!candidates.isEmpty()) {
+                Map<String, Object> content = (Map<String, Object>) ((Map<String, Object>) candidates[0]).get('content');
+                List<Object> parts = (List<Object>) content.get('parts');
+                if (!parts.isEmpty()) {
+                    return (String) ((Map<String, Object>) parts[0]).get('text');
+                }
+            }
+            return 'No response content found';
+        } else {
+            return 'Error: ' + res.getStatusCode() + ' - ' + res.getBody();
+        }
+    }
+}
